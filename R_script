@@ -1,0 +1,162 @@
+###### Mini Project, 26-09-2026
+
+## Remove all objects from workspace
+rm(list= ls())
+
+## Load required packages
+library(pastecs)
+library(ggplot2); theme_set(theme_bw())
+library(ggpubr)
+library(ggfortify)
+library(GGally)
+library(leaflet)
+library(car)
+library(tidyverse)
+library(readxl)
+library(glmmTMB)
+library(performance)
+
+source("./Recap Scripts 2//Custom functions.R")
+
+### Import Data, screen and clean Data
+  dd <- read_excel("./TREE_psych_POMS.xlsx")
+  strings2factors(dd)
+
+# Take only the necessetites, clean out non necessary variables
+  dd <- select(dd, prepost, Greenness, `Sex (M/F)`, T_mean, `Participant ID`,
+               Intervention.x, Age, `Total Mood Disturbance Analysis`, 
+               Precipitation, SR_mean, DLI, `Participant ID`, Date)
+
+# Make date as date
+  dd$Date <- as.Date(dd$Date, "%d/%m/%Y")
+
+# Relevel all the factors to make sense, as well as rename for ease
+  dd <- rename(dd, Time = prepost) # Time (pre and post)
+  dd <- rename(dd, Sex = `Sex (M/F)`) # Sex
+  dd <- rename(dd, Subject =`Participant ID`) # Participant ID
+  dd <- rename(dd, TMD = `Total Mood Disturbance Analysis`) # Rename TMD
+  dd <- rename(dd, Environment = Intervention.x) # Intervention
+  dd <- rename(dd, Sun = SR_mean) # Solar intensity aka Sun
+  dd$Precipitation <- factor(dd$Precipitation, levels = c("no rain", "weak rain", "moderate rain")) # Percipitation
+  dd$Time <- factor(dd$Time, levels = c("Pre", "Post")) # factor Time
+  dd$Environment <- factor(dd$Environment)
+  dd$Subject <- factor(dd$Subject)
+  dd$Sex <- factor(dd$Sex)
+  dd$TMD <- as.numeric(dd$TMD) # Total Mood disturbance as numeric
+  
+
+  str(dd)
+  summary(dd)
+
+  table(dd$Time)
+  
+  round(cor(sapply(dd, as.numeric)), 3) # High correlation of greenness and environment, Sun and DLI and DLI and environment
+  
+  ggarrange(
+    ggplot(dd, aes(Environment, TMD, colour = Time))+
+      geom_boxplot(outlier.shape = NA)+
+      geom_point(position = position_dodge(width = 0.75), alpha = 0.4)+
+      labs(y = "Total mood disturbance"),
+    ggplot(dd, aes(Time, TMD, color = Time))+
+      geom_boxplot(outlier.shape = NA)+
+      geom_jitter(width = 0.2, alpha = 0.4)+
+      labs(y = ""),
+    ncol = 2, common.legend = T, legend = "bottom")
+  
+  ggarrange(
+    ggplot(dd, aes(T_mean, TMD, color = Time))+
+      geom_point()+
+      geom_smooth(method= lm) + 
+      facet_grid(Sex ~ Time),
+    ggplot(dd, aes(Sun, TMD, color = Time))+
+      geom_point()+
+      geom_smooth(method= lm)+
+      labs(y = "") + 
+      facet_grid(Sex ~ Time),
+    ncol = 2)
+  dd$Date2 <- factor(dd$Date)
+  
+### 1) Start with "beyond optimal" fixed effects model to identify RE-structure
+  mod.a<- glmmTMB(TMD ~ Time + Environment + Precipitation + Age + Sex + (1|Subject), dd)
+  mod.b<- glmmTMB(TMD ~ Time + Environment + Precipitation + Age + Sex + (1|Date2/Subject), dd)
+  mod.c<- glmmTMB(TMD ~ Time + Environment + Precipitation + Age + Sex + (Time|Subject), dd)
+  mod.d<- glmmTMB(TMD ~ Time + Environment + Precipitation + Age + Sex + (Time|Date2/Subject), dd) # Too complex
+  VarCorr(mod.d) # perfect correlation indicative of over parameterization when the sample size is so small
+  anova(mod.a, mod.b, mod.c)
+  anova(mod.a, mod.b)
+  AIC(mod.a, mod.b, mod.c, mod.d)
+  anova(mod.a, mod.c) # Choose mod.b --> 
+  
+### 2) See whether we can simplify the fixed effects structure
+  mod.1<- glmmTMB(TMD ~ 1 + (1|Date2/Subject), dd)
+  mod.2<- glmmTMB(TMD ~ Environment + (1|Date2/Subject), dd)
+  mod.3<- glmmTMB(TMD ~ Environment + Time + (1|Date2/Subject), dd)
+  mod.4<- glmmTMB(TMD ~ Environment + Time + Precipitation + (1|Date2/Subject), dd)
+  mod.5<- glmmTMB(TMD ~ Environment + Time + Precipitation + Age + (1|Date2/Subject), dd)
+  mod.6<- glmmTMB(TMD ~ Environment + Time + Precipitation + Age + Sex + (1|Date2/Subject), dd)
+  mod.7<- glmmTMB(TMD ~ Environment * Time + Precipitation + Age + Sex + (1|Date2/Subject), dd)
+  mod.8<- glmmTMB(TMD ~ Environment + Time * Precipitation + Age + Sex + (1|Date2/Subject), dd)
+  mod.9<- glmmTMB(TMD ~ Environment + Time + Precipitation * Age + Sex + (1|Date2/Subject), dd)
+  mod.10<- glmmTMB(TMD ~ Environment + Time + Precipitation + Age * Sex + (1|Date2/Subject), dd)
+  mod.11<- glmmTMB(TMD ~ Environment * Time * Precipitation + Age + Sex + (1|Date2/Subject), dd) # multicolinearity
+  mod.12<- glmmTMB(TMD ~ Environment * Time + Precipitation * Age + Sex + (1|Date2/Subject), dd)
+  mod.13<- glmmTMB(TMD ~ Environment * Time + Precipitation + Age * Sex + (1|Date2/Subject), dd)
+  mod.14<- glmmTMB(TMD ~ Environment + Time * Precipitation * Age + Sex + (1|Date2/Subject), dd)
+  mod.15<- glmmTMB(TMD ~ Environment + Time * Precipitation + Age * Sex + (1|Date2/Subject), dd)
+  mod.16<- glmmTMB(TMD ~ Environment + Time + Precipitation * Age * Sex + (1|Date2/Subject), dd)
+  mod.17<- glmmTMB(TMD ~ Environment * Time * Precipitation * Age + Sex + (1|Date2/Subject), dd) # multicolinearity
+  mod.18<- glmmTMB(TMD ~ Environment * Time * Precipitation + Age * Sex + (1|Date2/Subject), dd) # multicolinearity
+  mod.19<- glmmTMB(TMD ~ Environment * Time + Precipitation * Age * Sex + (1|Date2/Subject), dd)
+  mod.20<- glmmTMB(TMD ~ Environment + Time * Precipitation * Age * Sex + (1|Date2/Subject), dd)
+  mod.21<- glmmTMB(TMD ~ Environment * Time * Precipitation * Age * Sex + (1|Date2/Subject), dd) # multicolinearity
+  anova(mod.1, mod.2, mod.3, mod.4, mod.5, mod.6, mod.7, mod.8, mod.9, mod.10, mod.11, mod.12,
+        mod.13, mod.14, mod.15, mod.16, mod.17, mod.18, mod.19, mod.20, mod.21)
+  AIC(mod.1, mod.2, mod.3, mod.4, mod.5, mod.6, mod.7, mod.8, mod.9, mod.10, mod.11, mod.12,
+      mod.13, mod.14, mod.15, mod.16, mod.17, mod.18, mod.19, mod.20, mod.21)
+  anova(mod.1, mod.11, mod.12,mod.18, mod.7)
+
+  
+  # I would choose mod.7
+  
+  anova(mod.1, mod.7)
+  df <- filter(dd, dd$Subject == "P. ID124")
+  model <- update(mod.7, data = df)
+
+
+### Validation
+  # Within-sample performance
+  infPlot_glmmTMB(mod.7, obs= T)
+  infPlot_glmmTMB(mod.7, group= "Subject")
+  
+  dd %>%
+    group_by(Environment, Time) %>%
+    summarize(average = mean(TMD, na.rm = TRUE))
+  
+  # Out of sample performance
+  check_model(mod.7)
+  residualPlots_glmmTMB(mod.7, na.smooth = FALSE)
+  
+  library(ggplot2)
+  
+  # Extract fitted values and Pearson residuals
+  res_data <- data.frame(
+    fitted = predict(mod.7, type = "response"),
+    resid = residuals(mod.7, type = "pearson")
+  )
+  
+  # Plot residuals vs fitted
+  ggplot(res_data, aes(x = fitted, y = resid)) +
+    geom_point(alpha = 0.6) +
+    geom_hline(yintercept = 0, color = "red") +
+    theme_bw() +
+    labs(
+      x = "Fitted values",
+      y = "Pearson residuals",
+      title = "Homoscedasticity check (Residuals vs Fitted)"
+    )
+  
+  
+  
+  
+
+model <- glmmTMB(TMD ~ Environment * Time + Precipitation + Age + Sex + (1|Date2/Subject), dispformula = ~ Environment, family = "Gamma", data = df)
